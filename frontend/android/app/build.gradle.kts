@@ -45,7 +45,10 @@ android {
 
     buildTypes {
         release {
+            // Without key.properties (e.g. on CI), use the debug key so the APK
+            // still installs. Such builds are for testing only.
             signingConfig = signingConfigs.findByName("release")
+                ?: signingConfigs.getByName("debug")
         }
     }
 }

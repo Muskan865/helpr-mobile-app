@@ -2,10 +2,11 @@
 # that touches the frontend, or on demand from the Actions tab.
 #
 # Download it from: GitHub repo -> Actions -> "Build APK" -> latest run ->
-# Artifacts -> classroom-observation-apk.
+# Artifacts -> helpr-apk.
 #
-# The APK talks to the live backend set in frontend/env/prod.json, and is
-# signed with Flutter's debug key: fine for installing on a phone to test,
+# The APK talks to the live backend, the default API_BASE_URL in
+# frontend/lib/services/api_service.dart, and is signed with Flutter's debug
+# key: fine for installing on a phone to test,
 # not accepted by the Play Store.
 
 name: Build APK
@@ -104,7 +105,7 @@ jobs:
         run: |
           set -o pipefail
           for attempt in 1 2 3; do
-            if flutter build apk --release --dart-define-from-file=env/prod.json 2>&1 | tee build.log; then
+            if flutter build apk --release 2>&1 | tee build.log; then
               exit 0
             fi
             if ! grep -qE "Too Many Requests|status code 429|Could not GET|Could not HEAD|Read timed out|Connection reset|Remote host terminated" build.log; then
@@ -121,6 +122,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: classroom-observation-apk
+          name: helpr-apk
           path: frontend/build/app/outputs/flutter-apk/app-release.apk
           retention-days: 14
