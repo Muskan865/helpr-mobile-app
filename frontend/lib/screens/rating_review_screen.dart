@@ -84,7 +84,7 @@ class _RatingReviewScreenState extends State<RatingReviewScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("Failed to submit review.")),
+          SnackBar(content: Text(ApiService.errorMessage(e))),
         );
       }
     } finally {

@@ -6,6 +6,7 @@ const {
   completeRequesterProfile,
   completeWorkerProfile
 } = require('../controllers/profileCompletionController');
+const { requireRole } = require('../middleware/auth');
 
 const allowedExtensions = new Set(['.png', '.jpg', '.jpeg']);
 const allowedMimeTypes = new Set(['image/png', 'image/jpeg', 'image/jpg']);
@@ -43,9 +44,9 @@ const uploadProfilePicture = (req, res, next) => {
 };
 
 // Requester profile completion (upload profile picture)
-router.post('/requester', uploadProfilePicture, completeRequesterProfile);
+router.post('/requester', requireRole('requester'), uploadProfilePicture, completeRequesterProfile);
 
 // Worker profile completion (profile picture, profession, skills, experience)
-router.post('/worker', uploadProfilePicture, completeWorkerProfile);
+router.post('/worker', requireRole('worker'), uploadProfilePicture, completeWorkerProfile);
 
 module.exports = router;

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../screens/chat_list_screen.dart';
 import '../screens/worker_ratings_screen.dart';
+import '../services/session.dart';
 
 class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
   final String title;
@@ -90,11 +91,7 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
 
               // ================= COMMON =================
               case 'logout':
-                Navigator.pushNamedAndRemoveUntil(
-                  context,
-                  '/login',
-                  (route) => false,
-                );
+                Session.logout();
                 break;
             }
           },

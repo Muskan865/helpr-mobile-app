@@ -1,9 +1,7 @@
-import 'dart:convert';
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
 
 import '../services/api_service.dart';
+import '../widgets/profile_avatar.dart';
 
 class WorkerProfileScreen extends StatefulWidget {
   final int userId;
@@ -132,12 +130,6 @@ class _WorkerProfileScreenState extends State<WorkerProfileScreen> {
       );
     }
 
-    final String? pictureBase64 = _profile!['profile_picture'];
-    final Uint8List? imageBytes =
-        (pictureBase64 != null && pictureBase64.isNotEmpty)
-            ? base64Decode(pictureBase64)
-            : null;
-
     return Scaffold(
       appBar: AppBar(title: const Text("Worker Profile"), centerTitle: true),
       body: SingleChildScrollView(
@@ -146,10 +138,10 @@ class _WorkerProfileScreenState extends State<WorkerProfileScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Center(
-              child: CircleAvatar(
+              child: ProfileAvatar(
+                userId: widget.userId,
                 radius: 50,
-                backgroundImage: imageBytes != null ? MemoryImage(imageBytes) : null,
-                child: imageBytes == null ? const Icon(Icons.person, size: 50) : null,
+                placeholder: const Icon(Icons.person, size: 50),
               ),
             ),
             const SizedBox(height: 20),

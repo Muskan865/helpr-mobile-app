@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import '../services/api_service.dart';
 
 class ChatScreen extends StatefulWidget {
@@ -36,32 +35,66 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void dispose() {
     timer?.cancel();
+    controller.dispose();
     _scrollController.dispose();
     super.dispose();
   }
 
-Future<void> fetchMessages() async {
-  try {
-    final res = await http.get(
-      Uri.parse("${ApiService.apiBase}/chat/${widget.jobId}"),
-    );
-    if (res.statusCode == 200) {
-      final decoded = jsonDecode(res.body);
-      setState(() {
-        messages = decoded;
-      });
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_scrollController.hasClients) {
-          _scrollController.animateTo(
-            _scrollController.position.maxScrollExtent,
-            duration: const Duration(milliseconds: 200),
-            curve: Curves.easeOut,
-          );
-        }
-      });
+  bool _isFetching = false;
+  bool _fetchAgain = false;
+
+  Future<void> fetchMessages({bool afterSending = false}) async {
+    // On a slow connection, don't pile up overlapping checks
+    if (_isFetching) {
+      _fetchAgain = _fetchAgain || afterSending;
+      return;
     }
-  } catch (_) {}
-}
+    _isFetching = true;
+
+    try {
+      // Ask only for new messages. Look back a little, because two messages
+      // sent at the same moment can be saved out of order.
+      final lastId = messages.isEmpty ? 0 : messages.last['id'] as int;
+      final after = lastId > 20 ? lastId - 20 : 0;
+      final res = await ApiService.client.get(
+        Uri.parse("${ApiService.apiBase}/chat/${widget.jobId}?after=$after"),
+      );
+      if (mounted && res.statusCode == 200) {
+        final known = messages.map((m) => m['id']).toSet();
+        final added = (jsonDecode(res.body) as List)
+            .where((m) => !known.contains(m['id']))
+            .toList();
+        if (added.isNotEmpty) {
+          setState(() {
+            messages = [...messages, ...added]
+              ..sort((a, b) => (a['id'] as int).compareTo(b['id'] as int));
+          });
+          _scrollToEnd();
+        }
+      }
+    } catch (_) {
+      // Offline for a moment: the next check will catch up
+    } finally {
+      _isFetching = false;
+    }
+
+    if (_fetchAgain && mounted) {
+      _fetchAgain = false;
+      await fetchMessages();
+    }
+  }
+
+  void _scrollToEnd() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scrollController.hasClients) {
+        _scrollController.animateTo(
+          _scrollController.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
 
   Future<void> sendMessage() async {
     final content = controller.text.trim();
@@ -69,28 +102,28 @@ Future<void> fetchMessages() async {
 
     controller.clear();
 
-    final response = await http.post(
-      Uri.parse("${ApiService.apiBase}/chat/send"),
-      headers: {"Content-Type": "application/json"},
-      body: jsonEncode({
-        "jobId": widget.jobId,
-        "senderId": widget.currentUserId,
-        "content": content,
-      }),
-    );
+    var sent = false;
+    try {
+      final response = await ApiService.client.post(
+        Uri.parse("${ApiService.apiBase}/chat/send"),
+        headers: {"Content-Type": "application/json"},
+        body: jsonEncode({"jobId": widget.jobId, "content": content}),
+      );
+      sent = response.statusCode == 200;
+    } catch (_) {}
 
-    if (response.statusCode != 200) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("Couldn't send message right now.")),
-        );
-      }
+    if (!mounted) return;
+    if (!sent) {
+      // Give the text back so it isn't lost
+      if (controller.text.isEmpty) controller.text = content;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Couldn't send message right now.")),
+      );
       return;
     }
 
-    fetchMessages();
+    fetchMessages(afterSending: true);
   }
-  
 
   @override
   Widget build(BuildContext context) {
@@ -110,7 +143,7 @@ Future<void> fetchMessages() async {
                 // ✅ Safe toString() instead of "as String"
                 final rawTime = msg['sent_at'] ?? msg['created_at'];
                 final timestamp = rawTime != null
-                    ? DateTime.tryParse(rawTime.toString())
+                    ? DateTime.tryParse(rawTime.toString())?.toLocal()
                     : null;
 
                 final timeStr = timestamp != null

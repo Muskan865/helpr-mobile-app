@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'dart:convert';
-import 'dart:typed_data';
 import 'package:google_fonts/google_fonts.dart';
 import '../services/api_service.dart';
+import '../services/session.dart';
+import '../widgets/profile_avatar.dart';
 import 'post_request_screen.dart';
 import 'received_bids_screen.dart';
 import 'requester_active_jobs_screen.dart';
@@ -32,32 +32,33 @@ class _RequesterDashboardState extends State<RequesterDashboard> {
   @override
   void initState() {
     super.initState();
-    requesterId = widget.userId ?? 4;
+    requesterId = widget.userId ?? Session.userId ?? 0;
     _fetchData();
   }
 
   Future<void> _fetchData() async {
-    try {
-      profile = await ApiService.getUserProfile(requesterId);
-    } catch (e) {
-      print("Error fetching requester profile: $e");
+    // Load everything at once. One failing part doesn't hide the others.
+    Future<void> load(String what, Future<void> Function() fetch) async {
+      try {
+        await fetch();
+      } catch (e) {
+        debugPrint("Error fetching $what: $e");
+      }
     }
 
-    try {
-      final jobs = await ApiService.getRequesterActiveJobs(requesterId);
-      activeJobs = jobs;
-    } catch (e) {
-      print("Error fetching active jobs: $e");
-    }
+    await Future.wait([
+      load("profile", () async {
+        profile = await ApiService.getUserProfile(requesterId);
+      }),
+      load("active jobs", () async {
+        activeJobs = await ApiService.getRequesterActiveJobs(requesterId);
+      }),
+      load("bids", () async {
+        receivedBids = await ApiService.getRequesterBids(requesterId);
+      }),
+    ]);
 
-    try {
-      final bids = await ApiService.getRequesterBids(requesterId);
-      receivedBids = bids;
-    } catch (e) {
-      print("Error fetching bids: $e");
-    }
-
-    setState(() => isLoading = false);
+    if (mounted) setState(() => isLoading = false);
   }
 
   String _greeting() {
@@ -81,16 +82,6 @@ class _RequesterDashboardState extends State<RequesterDashboard> {
         .map((w) => w.isNotEmpty ? w[0] : "")
         .join()
         .toUpperCase();
-    final String? pictureBase64 = profile?['profile_picture'];
-    Uint8List? imageBytes;
-    if (pictureBase64 != null && pictureBase64.isNotEmpty) {
-      try {
-        imageBytes = base64Decode(pictureBase64);
-      } catch (_) {
-        imageBytes = null;
-      }
-    }
-
     return Scaffold(
       backgroundColor: const Color(0xFFF0F4F8),
 
@@ -160,21 +151,18 @@ class _RequesterDashboardState extends State<RequesterDashboard> {
                     horizontal: 20, vertical: 24),
                 child: Row(
                   children: [
-                    CircleAvatar(
+                    ProfileAvatar(
+                      userId: requesterId,
                       radius: 28,
                       backgroundColor: Colors.blue.shade100,
-                      backgroundImage:
-                          imageBytes != null ? MemoryImage(imageBytes) : null,
-                      child: imageBytes == null
-                          ? Text(
-                              initials,
-                              style: GoogleFonts.nunito(
-                                color: Colors.blue,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 16,
-                              ),
-                            )
-                          : null,
+                      placeholder: Text(
+                        initials,
+                        style: GoogleFonts.nunito(
+                          color: Colors.blue,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 16,
+                        ),
+                      ),
                     ),
                     const SizedBox(width: 14),
                     Column(
@@ -239,8 +227,7 @@ class _RequesterDashboardState extends State<RequesterDashboard> {
               const Spacer(),
               const Divider(height: 1),
               _drawerItem(Icons.logout, "Logout", onTap: () {
-                Navigator.pushNamedAndRemoveUntil(
-                    context, '/login', (route) => false);
+                Session.logout();
               }),
 
               const SizedBox(height: 10),

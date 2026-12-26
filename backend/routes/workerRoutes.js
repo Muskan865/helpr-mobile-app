@@ -1,45 +1,26 @@
 const express = require('express');
 const router = express.Router();
 
-const {
-  getWorkerJobs,
-  getWorkerBids,
-  getWorkerProfile,
-  getAllRequests,
-  createWorkerProfile,
-  getMatchingRequests,
-  placeBid,
-  cancelBid,
-  updateJobStatus,
-  submitReview,
-  getWorkerRatings
-} = require('../controllers/workerController');
+const worker = require('../controllers/workerController');
+const { updateWorkerDetails } = require('../controllers/profileController');
+const { requireRole, requireSelf } = require('../middleware/auth');
 
+// Any logged-in user
+router.get('/:id/ratings', worker.getWorkerRatings);
 
-// ===================== REQUESTS =====================
-router.get('/requests', getAllRequests);
-router.get('/:id/matching-requests', getMatchingRequests);
-router.post('/review', submitReview);
+// Workers, acting on their own data
+router.use(requireRole('worker'));
 
+router.get('/requests', worker.getAllRequests);
+router.post('/review', worker.submitReview);
+router.post('/profile', updateWorkerDetails);
+router.delete('/bid/:id', worker.cancelBid);
+router.put('/job/:id/status', worker.updateJobStatus);
 
-// ===================== WORKER DATA =====================
-router.get('/:id/jobs', getWorkerJobs);
-router.get('/:id/bids', getWorkerBids);
-router.get('/:id/profile', getWorkerProfile);
-router.get('/:id/ratings', getWorkerRatings);
-
-
-// ===================== PROFILE =====================
-router.post('/profile', createWorkerProfile);
-
-
-// ===================== BID SYSTEM =====================
-router.post('/:id/place-bid', placeBid);
-router.delete('/bid/:id', cancelBid);
-
-
-// ===================== JOB STATUS =====================
-router.put('/job/:id/status', updateJobStatus);
-
+router.get('/:id/matching-requests', requireSelf, worker.getMatchingRequests);
+router.get('/:id/jobs', requireSelf, worker.getWorkerJobs);
+router.get('/:id/bids', requireSelf, worker.getWorkerBids);
+router.get('/:id/profile', requireSelf, worker.getWorkerProfile);
+router.post('/:id/place-bid', requireSelf, worker.placeBid);
 
 module.exports = router;

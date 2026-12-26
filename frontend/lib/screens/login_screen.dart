@@ -1,9 +1,8 @@
 // login_screen.dart
 import 'package:flutter/material.dart';
 import 'signup_screen.dart';
-import 'reset_password_screen.dart';
 import '../services/api_service.dart';
-import 'worker_dashboard.dart';
+import '../services/session.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -56,7 +55,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 // Email
                 TextField(
                   controller: _emailController,
-                  keyboardType: TextInputType.emailAddress,
+                  keyboardType: TextInputType.phone,
                   decoration: InputDecoration(
                     labelText: 'Phone Number (03xxxxxxxxx)',
                     border: OutlineInputBorder(
@@ -103,35 +102,29 @@ class _LoginScreenState extends State<LoginScreen> {
                   onPressed: () async {
                     try {
                       final result = await ApiService.login(
-                        _emailController.text,
+                        _emailController.text.trim(),
                         _passwordController.text,
                       );
 
-                      if (result["message"] == "Login successful" &&
+                      if (result["token"] != null &&
                           result["user"] != null &&
                           result["user"]["id"] != null &&
                           result["user"]["role"] != null) {
-                        final role = result["user"]["role"];
-                        final userId = result["user"]["id"];
+                        await Session.save(
+                          token: result["token"],
+                          userId: result["user"]["id"],
+                          role: result["user"]["role"],
+                        );
 
-                        if (!mounted) return;
-
-                        if (role == "worker") {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => WorkerDashboard(userId: userId),
-                            ),
-                          );
-                        } else {
-                          Navigator.pushNamed(
-                            context,
-                            '/requesterDashboard',
-                            arguments: {'userId': userId},
-                          );
-                        }
+                        if (!context.mounted) return;
+                        Navigator.pushNamedAndRemoveUntil(
+                          context,
+                          Session.homeRoute,
+                          (route) => false,
+                          arguments: {'userId': Session.userId},
+                        );
                       } else {
-                        if (!mounted) return;
+                        if (!context.mounted) return;
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
                             content: Text(result["message"] ?? "Login failed"),
@@ -139,7 +132,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         );
                       }
                     } catch (e) {
-                      if (!mounted) return;
+                      if (!context.mounted) return;
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(content: Text(ApiService.errorMessage(e))),
                       );

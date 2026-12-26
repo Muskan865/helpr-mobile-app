@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
-import 'dart:convert';
-import 'dart:typed_data';
 import '../services/api_service.dart';
 import '/widgets/appbar.dart';
+import '../widgets/profile_avatar.dart';
 
 class WorkerPublicProfileScreen extends StatefulWidget {
   final int workerId;
@@ -68,32 +67,18 @@ class _WorkerPublicProfileScreenState
             Center(
               child: Column(
                 children: [
-                  Builder(
-                    builder: (_) {
-                      final pictureBase64 = profile!['profile_picture']?.toString();
-                      Uint8List? imageBytes;
-                      if (pictureBase64 != null && pictureBase64.isNotEmpty) {
-                        try {
-                          imageBytes = base64Decode(pictureBase64);
-                        } catch (_) {}
-                      }
-
-                      return CircleAvatar(
-                        radius: 40,
-                        backgroundColor: Colors.blue.shade100,
-                        backgroundImage: imageBytes != null ? MemoryImage(imageBytes) : null,
-                        child: imageBytes == null
-                            ? Text(
-                                (profile!['full_name'] ?? "?")[0].toUpperCase(),
-                                style: const TextStyle(
-                                  fontSize: 28,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.blue,
-                                ),
-                              )
-                            : null,
-                      );
-                    },
+                  ProfileAvatar(
+                    userId: widget.workerId,
+                    radius: 40,
+                    backgroundColor: Colors.blue.shade100,
+                    placeholder: Text(
+                      (profile!['full_name'] ?? "?")[0].toUpperCase(),
+                      style: const TextStyle(
+                        fontSize: 28,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.blue,
+                      ),
+                    ),
                   ),
                   const SizedBox(height: 12),
                   Text(

@@ -1,6 +1,5 @@
-
 const mysql = require('mysql2/promise');
-require('dotenv').config();
+require('dotenv').config({ quiet: true });
 
 const pool = mysql.createPool({
   host:     process.env.DB_HOST,
@@ -10,19 +9,17 @@ const pool = mysql.createPool({
   port:     parseInt(process.env.DB_PORT || '3306', 10),
   waitForConnections: true,
   connectionLimit: 10,
-  decimalNumbers: true,   
+  decimalNumbers: true,
 });
 
-pool.getConnection()
-  .then(conn => { console.log('Connected to DB ✅'); conn.release(); })
-  .catch(err  => { console.log('DB Connection Failed ❌', err.message); });
-
-function makeRequest() {
-  const params = {};   // { name: value }
+// Small query builder that supports named @params on top of mysql2.
+// `executor` is the pool, or a single connection inside a transaction.
+function makeRequest(executor) {
+  const params = {};
 
   const req = {
-    input(name, typeOrValue, value) {
-      params[name] = (value !== undefined) ? value : typeOrValue;
+    input(name, value) {
+      params[name] = value;
       return req;   // chainable
     },
 
@@ -30,41 +27,47 @@ function makeRequest() {
       const values = [];
       const converted = sqlText.replace(/@(\w+)/g, (_, name) => {
         if (!(name in params)) {
-          throw new Error(`mysql-shim: param @${name} was used in query but never .input()'d`);
+          throw new Error(`Query uses @${name} but it was never .input()'d`);
         }
         values.push(params[name]);
         return '?';
       });
 
-      const mysqlSql = converted
-        .replace(/SELECT\s+SCOPE_IDENTITY\(\)\s+AS\s+\w+/gi, 'SELECT LAST_INSERT_ID() AS id')
-        .replace(/GETDATE\(\)/gi, 'NOW()')
-        // INSERT ... ; SELECT LAST_INSERT_ID() — keep as two statements via multipleStatements
-        ;
+      const [result] = await executor.execute(converted, values);
 
-      const [rows] = await pool.execute(mysqlSql, values);
-
-      if (Array.isArray(rows) && Array.isArray(rows[0])) {
-        const last = rows[rows.length - 1];
-        return { recordset: last };
+      if (Array.isArray(result)) {
+        return { recordset: result };
       }
-
-      if (Array.isArray(rows)) {
-        return { recordset: rows };
-      }
-
-      return { recordset: [], rowsAffected: rows.affectedRows };
-    }
+      return {
+        recordset: [],
+        rowsAffected: result.affectedRows,
+        // Read the id from the insert itself. A separate LAST_INSERT_ID()
+        // query may run on a different pooled connection.
+        insertId: result.insertId,
+      };
+    },
   };
 
   return req;
 }
 
-const poolPromise = Promise.resolve({ request: makeRequest });
+const db = { request: () => makeRequest(pool) };
+const poolPromise = Promise.resolve(db);
 
+// Runs fn(tx) in one transaction. Rolls back if fn throws.
+async function withTransaction(fn) {
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const result = await fn({ request: () => makeRequest(conn) });
+    await conn.commit();
+    return result;
+  } catch (err) {
+    await conn.rollback().catch(() => {});
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
 
-const sql = new Proxy({}, {
-  get: () => null,         
-});
-
-module.exports = { pool, poolPromise, sql };
+module.exports = { pool, poolPromise, withTransaction };

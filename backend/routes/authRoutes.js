@@ -1,18 +1,15 @@
 const express = require('express');
 const router = express.Router();
 
-const {
-  signup,
-  login,
-  requestPasswordReset,
-  confirmPasswordReset,
-  checkEmailExists
-} = require('../controllers/authController');
+const auth = require('../controllers/authController');
+const { authByIp, loginByAccount, resetByEmail } = require('../middleware/rateLimits');
 
-router.post('/signup', signup);
-router.post('/check-email', checkEmailExists);
-router.post('/login', login);
-router.post('/request-password-reset', requestPasswordReset);
-router.post('/confirm-password-reset', confirmPasswordReset);
+router.use(authByIp);
+
+router.post('/signup', auth.signup);
+router.post('/check-email', auth.checkEmailExists);
+router.post('/login', loginByAccount, auth.login);
+router.post('/request-password-reset', resetByEmail, auth.requestPasswordReset);
+router.post('/confirm-password-reset', auth.confirmPasswordReset);
 
 module.exports = router;

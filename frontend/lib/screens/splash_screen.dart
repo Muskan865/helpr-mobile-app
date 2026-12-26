@@ -1,5 +1,7 @@
 // splash_screen.dart
 import 'package:flutter/material.dart';
+import '../services/api_service.dart';
+import '../services/session.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -47,12 +49,23 @@ class _SplashScreenState extends State<SplashScreen>
 
     _controller.forward();
 
-    // Navigate to Login after 2.8s
-    Future.delayed(const Duration(milliseconds: 2800), () {
-      if (mounted) {
-        Navigator.pushReplacementNamed(context, '/login');
-      }
-    });
+    _openFirstScreen();
+  }
+
+  Future<void> _openFirstScreen() async {
+    ApiService.wakeServer();
+
+    // Read the saved login while the animation plays
+    await Future.wait([
+      Session.load(),
+      Future.delayed(const Duration(milliseconds: 1800)),
+    ]);
+    if (!mounted) return;
+    Navigator.pushReplacementNamed(
+      context,
+      Session.homeRoute,
+      arguments: {'userId': Session.userId},
+    );
   }
 
   @override

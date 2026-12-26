@@ -18,7 +18,13 @@ class _RequesterProfileCompletionScreenState
   bool isLoading = false;
 
   Future<void> _pickImage() async {
-    final picked = await _picker.pickImage(source: ImageSource.gallery);
+    final picked = await _picker.pickImage(
+      source: ImageSource.gallery,
+      // Photos are only shown small; full-size ones are slow to send
+      maxWidth: 512,
+      maxHeight: 512,
+      imageQuality: 85,
+    );
     if (picked != null && mounted) {
       if (!ApiService.isAllowedProfileImage(picked)) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -55,7 +61,7 @@ class _RequesterProfileCompletionScreenState
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text("Error: $e")),
+          SnackBar(content: Text(ApiService.errorMessage(e))),
         );
       }
     } finally {

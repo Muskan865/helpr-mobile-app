@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'login_screen.dart';
 import '../services/api_service.dart';
+import '../services/session.dart';
 
 class SignUpScreen extends StatefulWidget {
   const SignUpScreen({super.key});
@@ -219,11 +220,14 @@ class _SignUpScreenState extends State<SignUpScreen> {
                         _role,
                       );
 
-                      print("Signup response: $result");
-
                       if (result["message"] == "User created successfully") {
                         final userId = result["userId"];
                         final role = result["role"] ?? _role;
+                        await Session.save(
+                          token: result["token"],
+                          userId: userId,
+                          role: role,
+                        );
 
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
@@ -234,7 +238,6 @@ class _SignUpScreenState extends State<SignUpScreen> {
                           );
 
                           // Navigate to appropriate profile completion screen
-                          await Future.delayed(const Duration(seconds: 1));
                           if (mounted) {
                             if (role == "worker") {
                               Navigator.pushReplacementNamed(
@@ -263,7 +266,6 @@ class _SignUpScreenState extends State<SignUpScreen> {
                         }
                       }
                     } catch (e) {
-                      print("Signup error: $e");
                       if (mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(content: Text(ApiService.errorMessage(e))),

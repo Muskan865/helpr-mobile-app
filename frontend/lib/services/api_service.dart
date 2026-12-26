@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
-import 'package:flutter/foundation.dart';
+import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
+
+import 'auth_client.dart';
 
 class ApiException implements Exception {
   final String message;
@@ -13,11 +16,43 @@ class ApiException implements Exception {
 }
 
 class ApiService {
-  static const String _envBaseUrl = String.fromEnvironment('API_BASE_URL');
+  // Override for local testing: --dart-define=API_BASE_URL=http://10.0.2.2:3000
+  static const String baseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: "https://helpr-mobile-app.onrender.com",
+  );
 
-  static const String baseUrl = "https://helpr-mobile-app.onrender.com";
+  /// Adds the login token to every request. Use this instead of `http.get` etc.
+  static http.Client client = AuthClient();
 
   static String get apiBase => "$baseUrl/api";
+
+  /// Starts waking the server, which may sleep when idle, before it's needed.
+  static void wakeServer() {
+    unawaited(
+      client.get(Uri.parse(baseUrl)).then((_) {}, onError: (_) {}),
+    );
+  }
+
+  static final Map<int, Future<Uint8List?>> _pictures = {};
+
+  /// A user's photo, or null if there isn't one. Kept in memory once loaded.
+  static Future<Uint8List?> getProfilePicture(int userId) =>
+      _pictures[userId] ??= _fetchPicture(userId);
+
+  static Future<Uint8List?> _fetchPicture(int userId) async {
+    try {
+      final res = await client.get(
+        Uri.parse("$apiBase/profile/user/$userId/picture"),
+      );
+      if (res.statusCode == 200) return res.bodyBytes;
+      if (res.statusCode == 404) return null;
+    } catch (_) {}
+    _pictures.remove(userId); // failed, so try again next time
+    return null;
+  }
+
+  static void clearPictures() => _pictures.clear();
 
   static String errorMessage(
     Object error, {
@@ -32,7 +67,7 @@ class ApiService {
         lower.contains("connection refused") ||
         lower.contains("socketexception") ||
         lower.contains("clientexception")) {
-      return "Can't connect to server. Please make sure backend is running.";
+      return "Can't connect to server. Please check your internet connection.";
     }
 
     final parsed = _decodePossibleErrorPayload(raw);
@@ -49,6 +84,15 @@ class ApiService {
       return parsed;
     }
     return fallback;
+  }
+
+  static List<dynamic> _decodeList(http.Response response) {
+    if (response.statusCode != 200) {
+      throw ApiException(
+        _messageFromResponse(response, "Couldn't load this right now."),
+      );
+    }
+    return jsonDecode(response.body) as List<dynamic>;
   }
 
   static String? _decodePossibleErrorPayload(String body) {
@@ -88,7 +132,7 @@ class ApiService {
     String contact,
     String password,
   ) async {
-    final response = await http.post(
+    final response = await client.post(
       Uri.parse("$apiBase/auth/login"),
       headers: {"Content-Type": "application/json"},
       body: jsonEncode({
@@ -113,7 +157,7 @@ class ApiService {
     String password,
     String role,
   ) async {
-    final response = await http.post(
+    final response = await client.post(
       Uri.parse("$apiBase/auth/signup"),
       headers: {"Content-Type": "application/json"},
       body: jsonEncode({
@@ -135,7 +179,7 @@ class ApiService {
   }
 
   static Future<bool> checkEmailExists(String email) async {
-    final response = await http.post(
+    final response = await client.post(
       Uri.parse("$apiBase/auth/check-email"),
       headers: {"Content-Type": "application/json"},
       body: jsonEncode({"email": email}),
@@ -153,7 +197,7 @@ class ApiService {
   static Future<Map<String, dynamic>> requestPasswordReset(
     String email,
   ) async {
-    final response = await http.post(
+    final response = await client.post(
       Uri.parse("$apiBase/auth/request-password-reset"),
       headers: {"Content-Type": "application/json"},
       body: jsonEncode({
@@ -175,7 +219,7 @@ class ApiService {
     String otpCode,
     String newPassword,
   ) async {
-    final response = await http.post(
+    final response = await client.post(
       Uri.parse("$apiBase/auth/confirm-password-reset"),
       headers: {"Content-Type": "application/json"},
       body: jsonEncode({
@@ -197,7 +241,7 @@ class ApiService {
   // ---------------- WORKER DASHBOARD ----------------
 
   static Future<List<dynamic>> getWorkerJobs(int workerId) async {
-    final res = await http.get(
+    final res = await client.get(
       Uri.parse("$apiBase/worker/$workerId/jobs"),
     );
 
@@ -209,7 +253,7 @@ class ApiService {
   }
 
   static Future<List<dynamic>> getWorkerBids(int workerId) async {
-    final res = await http.get(
+    final res = await client.get(
       Uri.parse("$apiBase/worker/$workerId/bids"),
     );
 
@@ -221,7 +265,7 @@ class ApiService {
   }
 
   static Future<Map<String, dynamic>> getWorkerProfile(int workerId) async {
-    final res = await http.get(
+    final res = await client.get(
       Uri.parse("$apiBase/worker/$workerId/profile"),
     );
 
@@ -233,7 +277,7 @@ class ApiService {
   }
 
   static Future<List<dynamic>> getAllRequests() async {
-    final response = await http.get(Uri.parse("$apiBase/worker/requests"));
+    final response = await client.get(Uri.parse("$apiBase/worker/requests"));
 
     if (response.statusCode == 200) {
       return jsonDecode(response.body);
@@ -243,7 +287,7 @@ class ApiService {
   }
 
   static Future<List<dynamic>> getMatchingRequests(int workerId) async {
-    final res = await http.get(
+    final res = await client.get(
       Uri.parse("$apiBase/worker/$workerId/matching-requests"),
     );
     if (res.statusCode == 200) {
@@ -260,7 +304,7 @@ class ApiService {
     required String todaydate,
     required String todaytime,
   }) async {
-    final response = await http.post(
+    final response = await client.post(
       Uri.parse("$apiBase/worker/$workerId/place-bid"),
       headers: {"Content-Type": "application/json"},
       body: jsonEncode({
@@ -273,7 +317,6 @@ class ApiService {
     );
 
     if (response.statusCode != 200) {
-      print("Bid error body: ${response.body}"); // Add this
       throw ApiException(
         _messageFromResponse(response, "Couldn't place your bid right now."),
       );
@@ -288,7 +331,7 @@ class ApiService {
     String skills,
     int experience,
   ) async {
-    final res = await http.post(
+    final res = await client.post(
       Uri.parse("$apiBase/worker/profile"),
       headers: {"Content-Type": "application/json"},
       body: jsonEncode({
@@ -317,7 +360,7 @@ class ApiService {
     String skills,
     int experience,
   ) async {
-    final res = await http.put(
+    final res = await client.put(
       Uri.parse("$apiBase/profile/worker/$userId"),
       headers: {"Content-Type": "application/json"},
       body: jsonEncode({
@@ -368,10 +411,11 @@ class ApiService {
       );
     }
 
-    final streamed = await request.send();
+    final streamed = await client.send(request);
     final response = await http.Response.fromStream(streamed);
 
     if (response.statusCode == 200) {
+      _pictures.remove(userId);
       return jsonDecode(response.body);
     } else {
       throw ApiException(
@@ -404,10 +448,11 @@ class ApiService {
       );
     }
 
-    final streamed = await request.send();
+    final streamed = await client.send(request);
     final response = await http.Response.fromStream(streamed);
 
     if (response.statusCode == 200) {
+      _pictures.remove(userId);
       return jsonDecode(response.body);
     } else {
       throw ApiException(
@@ -420,7 +465,7 @@ class ApiService {
   }
 
   static Future<Map<String, dynamic>> getUserProfile(int userId) async {
-    final res = await http.get(
+    final res = await client.get(
       Uri.parse("$apiBase/profile/user/$userId"),
     );
 
@@ -436,8 +481,9 @@ class ApiService {
   required int revieweeId,
   required int rating,
   required String comment,
+  required int jobId,
 }) async {
-  final response = await http.post(
+  final response = await client.post(
     Uri.parse("$apiBase/worker/review"),
     headers: {"Content-Type": "application/json"},
     body: jsonEncode({
@@ -445,6 +491,7 @@ class ApiService {
       "reviewee_id": revieweeId,
       "rating": rating,
       "comment": comment,
+      "job_id": jobId,
     }),
   );
 
@@ -456,7 +503,7 @@ class ApiService {
 }
 
 static Future<void> cancelBid(int bidId) async {
-    final response = await http.delete(Uri.parse("$apiBase/worker/bid/$bidId"));
+    final response = await client.delete(Uri.parse("$apiBase/worker/bid/$bidId"));
 
     if (response.statusCode != 200) {
       throw ApiException(
@@ -466,7 +513,7 @@ static Future<void> cancelBid(int bidId) async {
   }
 
   static Future<void> updateJobStatus(int jobId, String status) async {
-    final response = await http.put(
+    final response = await client.put(
       Uri.parse("$apiBase/worker/job/$jobId/status"),
       headers: {"Content-Type": "application/json"},
       body: jsonEncode({"status": status}),
@@ -480,7 +527,7 @@ static Future<void> cancelBid(int bidId) async {
   }
   // Get Requester ongoing jobs (for chat list)
 static Future<List<dynamic>> getRequesterJobs(int requesterId) async {
-  final response = await http.get(
+  final response = await client.get(
     Uri.parse("$apiBase/requester/$requesterId/jobs"),
   );
 
@@ -493,7 +540,7 @@ static Future<List<dynamic>> getRequesterJobs(int requesterId) async {
   }
 }
   static Future<List<dynamic>> getWorkerRatings(int workerId) async {
-  final response = await http.get(
+  final response = await client.get(
     Uri.parse("$apiBase/worker/$workerId/ratings"),
   );
   if (response.statusCode == 200) {
@@ -515,7 +562,7 @@ static Future<List<dynamic>> getRequesterJobs(int requesterId) async {
     required String time,
     required String location,
   }) async {
-    final res = await http.post(
+    final res = await client.post(
       Uri.parse("$apiBase/requester/request"),
       headers: {"Content-Type": "application/json"},
       body: jsonEncode({
@@ -535,30 +582,30 @@ static Future<List<dynamic>> getRequesterJobs(int requesterId) async {
   }
  
   static Future<List<dynamic>> getAllOpenRequests() async {
-    final res = await http.get(
+    final res = await client.get(
       Uri.parse("$apiBase/requester/requests/open"),
     );
-    return jsonDecode(res.body);
+    return _decodeList(res);
   }
 
   static Future<List<dynamic>> getRequesterOpenRequests(int requesterId) async {
-    final res = await http.get(
+    final res = await client.get(
       Uri.parse("$apiBase/requester/$requesterId/requests/open"),
     );
-    return jsonDecode(res.body);
+    return _decodeList(res);
   }
  
   // ---------------- REQUESTER: BIDS ----------------
  
   static Future<List<dynamic>> getRequesterBids(int requesterId) async {
-    final res = await http.get(
+    final res = await client.get(
       Uri.parse("$apiBase/requester/$requesterId/bids"),
     );
-    return jsonDecode(res.body);
+    return _decodeList(res);
   }
  
   static Future<void> acceptBid(int bidId) async {
-    final res = await http.put(
+    final res = await client.put(
       Uri.parse("$apiBase/requester/bid/$bidId/accept"),
       headers: {"Content-Type": "application/json"},
     );
@@ -573,25 +620,25 @@ static Future<List<dynamic>> getRequesterJobs(int requesterId) async {
  
   static Future<List<dynamic>> getRequesterActiveJobs(
       int requesterId) async {
-    final res = await http.get(
+    final res = await client.get(
       Uri.parse("$apiBase/requester/$requesterId/active-jobs"),
     );
-    return jsonDecode(res.body);
+    return _decodeList(res);
   }
  
   static Future<List<dynamic>> getRequesterJobHistory(
       int requesterId) async {
-    final res = await http.get(
+    final res = await client.get(
       Uri.parse("$apiBase/requester/$requesterId/job-history"),
     );
-    return jsonDecode(res.body);
+    return _decodeList(res);
   }
  
   // ---------------- REQUESTER: WORKER PUBLIC PROFILE ----------------
  
   static Future<Map<String, dynamic>> getWorkerPublicProfile(
       int workerId) async {
-    final res = await http.get(
+    final res = await client.get(
       Uri.parse("$apiBase/requester/worker/$workerId/profile"),
     );
     if (res.statusCode == 200 && res.body.isNotEmpty) {
@@ -610,7 +657,7 @@ static Future<List<dynamic>> getRequesterJobs(int requesterId) async {
     required String comment,
     required int jobId,
   }) async {
-    final res = await http.post(
+    final res = await client.post(
       Uri.parse("$apiBase/requester/rating"),
       headers: {"Content-Type": "application/json"},
       body: jsonEncode({
@@ -630,10 +677,10 @@ static Future<List<dynamic>> getRequesterJobs(int requesterId) async {
  
   static Future<List<dynamic>> getRequesterRatings(
       int requesterId) async {
-    final res = await http.get(
+    final res = await client.get(
       Uri.parse("$apiBase/requester/$requesterId/ratings"),
     );
-    return jsonDecode(res.body);
+    return _decodeList(res);
   }
 
   static bool isAllowedProfileImage(XFile file) {

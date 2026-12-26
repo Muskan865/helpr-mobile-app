@@ -232,11 +232,6 @@ class _JobDetailsScreenState extends State<JobDetailsScreen> {
   void updateStatus() async {
     int currentIndex = steps.indexOf(currentStatus);
 
-    if (currentStatus == "completed") {
-      showReviewDialog(widget.workerId, widget.job['client_id']);
-      return;
-    }
-
     String nextStatus = steps[currentIndex + 1];
     try {
       final int? jobId = widget.job['id'] is int
@@ -261,7 +256,7 @@ class _JobDetailsScreenState extends State<JobDetailsScreen> {
       );
 
       if (nextStatus == "completed") {
-        showReviewDialog(widget.workerId, widget.job['client_id']);
+        showReviewDialog(jobId, widget.workerId, widget.job['client_id']);
       }
     } catch (e) {
       ScaffoldMessenger.of(
@@ -270,7 +265,7 @@ class _JobDetailsScreenState extends State<JobDetailsScreen> {
     }
   }
 
-  void showReviewDialog(int reviewerId, int revieweeId) {
+  void showReviewDialog(int jobId, int reviewerId, int revieweeId) {
     final reviewController = TextEditingController();
     double rating = 3;
 
@@ -324,6 +319,7 @@ class _JobDetailsScreenState extends State<JobDetailsScreen> {
                         revieweeId: revieweeId,
                         rating: rating.toInt(),
                         comment: reviewController.text,
+                        jobId: jobId,
                       );
 
                       Navigator.pop(context);

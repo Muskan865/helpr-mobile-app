@@ -1,9 +1,8 @@
-import 'dart:convert';
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../services/api_service.dart';
+import '../services/session.dart';
+import '../widgets/profile_avatar.dart';
 import 'browse_requests_screen.dart';
 import 'browse_bids.dart';
 import 'chat_list_screen.dart';
@@ -35,7 +34,7 @@ class _WorkerDashboardState extends State<WorkerDashboard> {
   @override
   void initState() {
     super.initState();
-    workerId = widget.userId ?? 1;
+    workerId = widget.userId ?? Session.userId ?? 0;
     fetchData();
   }
 
@@ -46,8 +45,17 @@ class _WorkerDashboardState extends State<WorkerDashboard> {
     });
 
     try {
-      profile = await ApiService.getWorkerProfile(workerId);
-      final jobs = await ApiService.getWorkerJobs(workerId);
+      // Load everything at once rather than one after another
+      final results = await Future.wait([
+        ApiService.getWorkerProfile(workerId),
+        ApiService.getWorkerJobs(workerId),
+        ApiService.getWorkerBids(workerId),
+        ApiService.getMatchingRequests(workerId),
+      ]);
+      profile = results[0] as Map<String, dynamic>;
+      final jobs = results[1] as List<dynamic>;
+      bids = results[2] as List<dynamic>;
+      serviceRequests = results[3] as List<dynamic>;
       ongoingJobs = jobs
           .where(
             (job) =>
@@ -60,8 +68,6 @@ class _WorkerDashboardState extends State<WorkerDashboard> {
                 (job['status'] ?? '').toString().toLowerCase() == "completed",
           )
           .toList();
-      bids = await ApiService.getWorkerBids(workerId);
-      serviceRequests = await ApiService.getMatchingRequests(workerId);
     } catch (e) {
       error = ApiService.errorMessage(e);
     }
@@ -88,7 +94,6 @@ class _WorkerDashboardState extends State<WorkerDashboard> {
               .map((w) => w.isNotEmpty ? w[0] : "")
               .join()
               .toUpperCase(),
-          null,
         ),
         // appBar: CustomAppBar(
         //   workerId: workerId,
@@ -107,18 +112,8 @@ class _WorkerDashboardState extends State<WorkerDashboard> {
         .map((w) => w.isNotEmpty ? w[0] : "")
         .join()
         .toUpperCase();
-    final String? pictureBase64 = profile?['profile_picture'];
-    Uint8List? imageBytes;
-    if (pictureBase64 != null && pictureBase64.isNotEmpty) {
-      try {
-        imageBytes = base64Decode(pictureBase64);
-      } catch (_) {
-        imageBytes = null;
-      }
-    }
-
     return Scaffold(
-      drawer: _buildDrawer(context, workerName, initials, imageBytes),
+      drawer: _buildDrawer(context, workerName, initials),
       appBar: AppBar(
         backgroundColor: const Color(0xFF1E3A8A), // Blue theme
         elevation: 0.5,
@@ -349,7 +344,6 @@ class _WorkerDashboardState extends State<WorkerDashboard> {
     BuildContext context,
     String name,
     String initials,
-    Uint8List? imageBytes,
   ) {
     return Drawer(
       backgroundColor: Colors.white,
@@ -362,22 +356,18 @@ class _WorkerDashboardState extends State<WorkerDashboard> {
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
               child: Row(
                 children: [
-                  CircleAvatar(
+                  ProfileAvatar(
+                    userId: workerId,
                     radius: 28,
                     backgroundColor: Colors.blue.shade100,
-                    backgroundImage: imageBytes != null
-                        ? MemoryImage(imageBytes)
-                        : null,
-                    child: imageBytes == null
-                        ? Text(
-                            initials,
-                            style: GoogleFonts.nunito(
-                              color: Colors.blue,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 16,
-                            ),
-                          )
-                        : null,
+                    placeholder: Text(
+                      initials,
+                      style: GoogleFonts.nunito(
+                        color: Colors.blue,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 16,
+                      ),
+                    ),
                   ),
                   const SizedBox(width: 14),
                   Column(
@@ -483,11 +473,7 @@ class _WorkerDashboardState extends State<WorkerDashboard> {
               "Logout",
               onTap: () {
                 Navigator.pop(context);
-                Navigator.pushNamedAndRemoveUntil(
-                  context,
-                  '/login',
-                  (route) => false,
-                );
+                Session.logout();
               },
             ),
             const SizedBox(height: 10),

@@ -1,40 +1,25 @@
 const express = require('express');
 const router = express.Router();
 
-const {
-  postServiceRequest,
-  getRequesterBids,
-  acceptBid,
-  getRequesterActiveJobs,
-  getRequesterJobHistory,
-  getAllOpenRequests,
-  getRequesterOpenRequests,
-  getWorkerPublicProfile,
-  submitRating,
-  getRequesterRatings,
-  getRequesterJobs
-} = require('../controllers/requesterController');
+const requester = require('../controllers/requesterController');
+const { requireRole, requireSelf } = require('../middleware/auth');
 
+const requesterOnly = requireRole('requester');
 
-router.post('/request', postServiceRequest);
-router.get('/requests/open', getAllOpenRequests);
-router.get('/:id/requests/open', getRequesterOpenRequests);
+// Any logged-in user
+router.get('/requests/open', requester.getAllOpenRequests);
+router.get('/worker/:id/profile', requester.getWorkerPublicProfile);
+router.get('/:id/ratings', requester.getRequesterRatings);
 
-router.get('/:id/bids', getRequesterBids);
-router.put('/bid/:id/accept', acceptBid);
+// Requesters, acting on their own data
+router.post('/request', requesterOnly, requester.postServiceRequest);
+router.put('/bid/:id/accept', requesterOnly, requester.acceptBid);
+router.post('/rating', requesterOnly, requester.submitRating);
 
-
-router.get('/:id/active-jobs', getRequesterActiveJobs);
-router.get('/:id/job-history', getRequesterJobHistory);
-router.get('/:id/jobs', getRequesterJobs);
-
-
-
-router.get('/worker/:id/profile', getWorkerPublicProfile);
-
-
-router.post('/rating', submitRating);
-router.get('/:id/ratings', getRequesterRatings);
-
+router.get('/:id/requests/open', requesterOnly, requireSelf, requester.getRequesterOpenRequests);
+router.get('/:id/bids', requesterOnly, requireSelf, requester.getRequesterBids);
+router.get('/:id/active-jobs', requesterOnly, requireSelf, requester.getRequesterActiveJobs);
+router.get('/:id/job-history', requesterOnly, requireSelf, requester.getRequesterJobHistory);
+router.get('/:id/jobs', requesterOnly, requireSelf, requester.getRequesterJobs);
 
 module.exports = router;

@@ -41,8 +41,8 @@ https://drive.google.com/file/d/1qS972oI3o6AAfQJFwdEG-soJFCGJjA79/view?usp=shari
 
 - **Mobile App:** Flutter (Dart)
 - **Backend:** Node.js + Express.js
-- **Database:** Microsoft SQL Server
-- **Authentication:** bcrypt password hashing
+- **Database:** MySQL 8
+- **Authentication:** JWT login tokens, bcrypt password hashing
 - **File Uploads:** Multer
 - **HTTP Client:** Flutter `http` package
 
@@ -62,3 +62,39 @@ The platform is designed to increase transparency, reduce cost, and improve trus
 Just download the APK above and install it on your Android device.
 
 No backend setup or configuration required for users.
+
+---
+
+## 🧑‍💻 Development
+
+### Backend
+
+```bash
+cd backend
+npm install
+cp .env.example .env    # then fill it in; JWT_SECRET is required
+npm start
+```
+
+- **New database:** run `schema.sql`. For local sample data, also run `seed.sql`.
+- **Existing database:** back it up, then run the new files in `migrations/` once each, in order, before deploying. Run `.js` ones with `node`, from `backend/`.
+
+Password reset needs the `EMAIL_*` settings. Without them it is turned off.
+
+Tests need a throwaway MySQL server:
+
+```bash
+docker run -d --rm --name helpr-test-mysql -e MYSQL_ROOT_PASSWORD=helpr_test -p 127.0.0.1:3307:3306 mysql:8.4
+npm test
+```
+
+### App
+
+```bash
+cd frontend
+flutter pub get
+flutter test
+flutter run --dart-define=API_BASE_URL=http://10.0.2.2:3000   # Android emulator + local backend
+```
+
+Without `API_BASE_URL` the app uses the hosted backend. Release builds need `android/key.properties` for signing.
