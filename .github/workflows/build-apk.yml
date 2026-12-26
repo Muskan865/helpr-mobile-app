@@ -1,0 +1,126 @@
+# Builds an installable Android APK of the Flutter app on every push to main
+# that touches the frontend, or on demand from the Actions tab.
+#
+# Download it from: GitHub repo -> Actions -> "Build APK" -> latest run ->
+# Artifacts -> classroom-observation-apk.
+#
+# The APK talks to the live backend set in frontend/env/prod.json, and is
+# signed with Flutter's debug key: fine for installing on a phone to test,
+# not accepted by the Play Store.
+
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "frontend/**"
+      - ".github/workflows/build-apk.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # android/app/build.gradle.kts compiles for Java 17. `cache: gradle`
+      # keeps downloaded Gradle dependencies between runs, so later builds
+      # barely touch the network.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      # Maven Central rate-limits GitHub's shared runners (HTTP 429 Too Many
+      # Requests). This init script sends those downloads to Google's
+      # official Maven Central mirror instead, in this project and in the
+      # Flutter SDK's own Gradle plugin, which the project's files cannot
+      # reach:
+      #  - Plugin lookups get the mirror first, then Google's repository and
+      #    the Gradle Plugin Portal. Flutter's plugin build declares no plugin
+      #    repositories, so it relies on Gradle's default, the Portal; adding
+      #    any repository replaces that default, so the Portal is restated.
+      #    The Portal redirects most downloads to Maven Central, which is
+      #    where the 429s came from; the mirror ahead of it answers those,
+      #    and plugins only the Portal hosts (kotlin-dsl) fall through to it.
+      #  - Every other Maven Central entry has its address rewritten to the
+      #    mirror rather than a repository being added next to it: Flutter's
+      #    plugin build fails on repositories added to its projects.
+      - name: Use a Maven Central mirror
+        working-directory: .
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/maven-mirror.gradle <<'EOF'
+          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+          def central = 'https://repo.maven.apache.org/maven2'
+          def useMirror = { repos ->
+            repos.withType(MavenArtifactRepository).configureEach { repo ->
+              if (repo.url.toString().startsWith(central)) {
+                repo.url = mirror
+              }
+            }
+          }
+          beforeSettings { settings ->
+            settings.pluginManagement.repositories {
+              maven { url = mirror }
+              google()
+              gradlePluginPortal()
+            }
+            useMirror(settings.pluginManagement.repositories)
+            useMirror(settings.dependencyResolutionManagement.repositories)
+          }
+          allprojects {
+            useMirror(buildscript.repositories)
+            useMirror(repositories)
+          }
+          EOF
+
+      # Pinned to the Flutter the project was created with (the revision in
+      # frontend/.metadata), which matches its Android setup: Gradle 8.14,
+      # Android Gradle Plugin 8.11.1, Kotlin 2.2.20. Newer Flutter releases
+      # (3.50+) require Gradle 9.3.1 and refuse to build this project.
+      # Change this only together with an upgrade of those three.
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.41.6"
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      # A download that is refused (rate limit, timeout) usually succeeds a
+      # minute later, and finished downloads are kept, so those failures are
+      # retried with a pause. Any other failure is a real build error that a
+      # retry would only repeat, so it stops the job at once.
+      - name: Build release APK
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if flutter build apk --release --dart-define-from-file=env/prod.json 2>&1 | tee build.log; then
+              exit 0
+            fi
+            if ! grep -qE "Too Many Requests|status code 429|Could not GET|Could not HEAD|Read timed out|Connection reset|Remote host terminated" build.log; then
+              echo "::error::Build failed for a reason other than a download; not retrying"
+              exit 1
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "::warning::Download failed on attempt $attempt; retrying in $((attempt * 60))s"
+              sleep $((attempt * 60))
+            fi
+          done
+          exit 1
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: classroom-observation-apk
+          path: frontend/build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 14
